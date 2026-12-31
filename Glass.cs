@@ -15,7 +15,7 @@ using System.Collections.Generic;
 using F = System.Windows.Forms;
 using Path = System.IO.Path;
 
-class Glass : Window
+partial class Glass : Window
 {
     static string cfg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lentive", "settings.txt");
     string[] prefs =
@@ -31,7 +31,9 @@ class Glass : Window
         "1",
         "218",
         "0",
-        "0"
+        "0",
+        "1",
+        "1"
     };
     static Brush B(string s)
     {
@@ -121,9 +123,15 @@ class Glass : Window
     }
 
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    static string AppPath { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Lentive.exe"); } }
-    bool startup, initialStartup, canReadStartup;
+    static string AppPath
+    {
+        get
+        {
+            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Lentive.exe");
+        }
+    }
 
+    bool startup, initialStartup, canReadStartup;
     static bool IsStartupEnabled()
     {
         using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey))
@@ -144,6 +152,7 @@ class Glass : Window
                 MessageBox.Show(this, "Положите оба файла Lentive в папку с коротким путём и повторите попытку.", "Lentive");
                 return false;
             }
+
             using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey))
             {
                 if (startup)
@@ -151,6 +160,7 @@ class Glass : Window
                 else if (IsStartupEnabled())
                     key.DeleteValue("Lentive", false);
             }
+
             if (IsStartupEnabled() != startup)
                 throw new IOException();
             initialStartup = startup;
@@ -163,43 +173,45 @@ class Glass : Window
         }
     }
 
+    bool Persist()
+    {
+        if (prefs[0] == prefs[2] && prefs[1] == prefs[3])
+        {
+            MessageBox.Show("Выберите разные сочетания.");
+            return false;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(cfg));
+            string tmp = cfg + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllLines(tmp, prefs, new UTF8Encoding(false));
+                if (File.Exists(cfg))
+                    File.Replace(tmp, cfg, null);
+                else
+                    File.Move(tmp, cfg);
+            }
+            finally
+            {
+                if (File.Exists(tmp))
+                    File.Delete(tmp);
+            }
+        }
+        catch (Exception)
+        {
+            MessageBox.Show(this, "Не удалось записать настройки. Проверьте доступ к папке " + Path.GetDirectoryName(cfg), "Lentive");
+            return false;
+        }
+
+        return ApplyStartup();
+    }
 
     void finish(int code)
     {
-        if (code != 3)
-        {
-            if (prefs[0] == prefs[2] && prefs[1] == prefs[3])
-            {
-                MessageBox.Show("Выберите разные сочетания.");
-                return;
-            }
-
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(cfg));
-                string tmp = cfg + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                try
-                {
-                    File.WriteAllLines(tmp, prefs, new UTF8Encoding(false));
-                    if (File.Exists(cfg))
-                        File.Replace(tmp, cfg, null);
-                    else
-                        File.Move(tmp, cfg);
-                }
-                finally
-                {
-                    if (File.Exists(tmp))
-                        File.Delete(tmp);
-                }
-            }
-            catch (Exception)
-            {
-                MessageBox.Show(this, "Не удалось записать настройки. Проверьте доступ к папке " + Path.GetDirectoryName(cfg), "Lentive");
-                return;
-            }
-        }
-
-        if (code != 3 && !ApplyStartup()) return;
+        if (code != 3 && !Persist())
+            return;
         if (nested)
         {
             DialogResult = true;
@@ -331,7 +343,11 @@ class Glass : Window
             initialStartup = startup = IsStartupEnabled();
             canReadStartup = true;
         }
-        catch (Exception) { canReadStartup = false; }
+        catch (Exception)
+        {
+            canReadStartup = false;
+        }
+
         Width = Math.Min(732, SystemParameters.WorkArea.Width - 12);
         Height = Math.Min(626, SystemParameters.WorkArea.Height - 12);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -489,7 +505,8 @@ class Glass : Window
             "Панель",
             "Клавиши",
             "Текст",
-            "Блюр"
+            "Блюр",
+            "Версия"
         };
         var icons = new[]
         {
@@ -497,7 +514,8 @@ class Glass : Window
             "\uE790",
             "\uE765",
             "\uE8C1",
-            "\uEA18"
+            "\uEA18",
+            "\uE895"
         };
         var tabs = new List<Border>();
         Action<int> page = id =>
@@ -561,7 +579,6 @@ class Glass : Window
                 else
                     c.Add(Setting("Автозагрузка", T("Нет доступа к настройкам Windows", 13, soft)));
                 c.Add(Setting("Показывать подсказки", Toggle(8)));
-
             }
 
             if (id == 1)
@@ -604,6 +621,8 @@ class Glass : Window
                 c.Add(Setting("Сохранение файлов", T("На компьютере", 14, soft)));
             }
 
+            if (id == 5)
+                UpdateSettings(content);
             Reveal(content);
         };
         for (int i = 0; i < names.Length; i++)
@@ -613,7 +632,7 @@ class Glass : Window
             icon.FontFamily = new FontFamily("Segoe MDL2 Assets");
             var tab = Pill(Row(icon, T(names[i], 14, white)), Brushes.Transparent, 11);
             tab.Height = 40;
-            tab.Width = 135;
+            tab.Width = 112;
             tab.Margin = new Thickness(0);
             tab.CornerRadius = new CornerRadius(0);
             tab.Padding = new Thickness(0);
@@ -629,7 +648,12 @@ class Glass : Window
             nav.Children.Add(tab);
         }
 
-        page(0);
+        Closing += (o, e) =>
+        {
+            if (installing)
+                e.Cancel = true;
+        };
+        page(openUpdates ? 5 : 0);
         Loaded += delegate
         {
             Reveal(layout);
@@ -1305,6 +1329,12 @@ class Glass : Window
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--check")
+        {
+            Environment.ExitCode = BackgroundCheck();
+            return;
+        }
+
         SetProcessDPIAware();
         var app = new Application();
         app.DispatcherUnhandledException += (o, e) =>
@@ -1339,8 +1369,11 @@ class Glass : Window
         g.ApplyTheme();
         if (args.Length == 2 && args[0] == "--saved")
             g.SavedNotice(args[1]);
-        else if (args.Length == 0)
+        else if (args.Length == 0 || (args.Length == 1 && args[0] == "--updates"))
+        {
+            g.openUpdates = args.Length == 1;
             g.Settings();
+        }
         else if (args.Length == 4)
             g.Editor(args);
         else
@@ -2276,4 +2309,3 @@ class Glass : Window
         }
     }
 }
-

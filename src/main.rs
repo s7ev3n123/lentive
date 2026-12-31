@@ -280,10 +280,51 @@ fn main() {
         keys();
         let restart = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
         let mut busy = false;
+        let mut update_ready = false;
+        let mut relaunch = false;
+        // A short-lived worker handles HTTPS only when the daily check is due.
+        SetTimer(hwnd, 71, 12_000, None);
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             if msg.message == restart {
                 Shell_NotifyIconW(NIM_ADD, &n);
+                continue;
+            }
+
+            if msg.message == WM_TIMER && msg.wParam == 71 {
+                SetTimer(hwnd, 71, 3600_000, None);
+                let path = config();
+                let enabled = fs::read_to_string(&path)
+                    .unwrap_or_default()
+                    .lines()
+                    .nth(12)
+                    != Some("0");
+                let due = fs::metadata(path.with_file_name("last-check.txt"))
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|time| time.elapsed().ok())
+                    .map_or(true, |age| age.as_secs() >= 86400);
+                if enabled && due {
+                    let handle = hwnd as usize;
+                    std::thread::spawn(move || {
+                        if ui().arg("--check").status().ok().and_then(|s| s.code()) == Some(42) {
+                            PostMessageW(handle as _, WM_APP + 3, 0, 0);
+                        }
+                    });
+                }
+                continue;
+            }
+            if msg.message == WM_APP + 3 {
+                update_ready = true;
+                let mut balloon = n;
+                balloon.uFlags = NIF_INFO;
+                balloon.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+                let t = wide("Обновление Lentive");
+                let body =
+                    wide("Доступна новая версия. Нажмите, чтобы посмотреть изменения и обновить.");
+                balloon.szInfoTitle[..t.len()].copy_from_slice(&t);
+                balloon.szInfo[..body.len()].copy_from_slice(&body);
+                Shell_NotifyIconW(NIM_MODIFY, &balloon);
                 continue;
             }
             let mut action = 0;
@@ -299,7 +340,9 @@ fn main() {
                 continue;
             }
             if msg.message == WM_APP
-                && (msg.lParam as u32 == WM_LBUTTONUP || msg.lParam as u32 == WM_RBUTTONUP)
+                && (msg.lParam as u32 == WM_LBUTTONUP
+                    || msg.lParam as u32 == WM_RBUTTONUP
+                    || msg.lParam as u32 == NIN_BALLOONUSERCLICK)
             {
                 if busy {
                     continue;
@@ -309,8 +352,14 @@ fn main() {
                     UnregisterHotKey(null_mut(), i);
                 }
                 let handle = hwnd as usize;
+                let updates = update_ready || msg.lParam as u32 == NIN_BALLOONUSERCLICK;
+                update_ready = false;
                 std::thread::spawn(move || {
-                    let code = match ui().status() {
+                    let mut window = ui();
+                    if updates {
+                        window.arg("--updates");
+                    }
+                    let code = match window.status() {
                         Ok(s) => s.code().unwrap_or(0),
                         Err(e) => {
                             alert(&e.to_string());
@@ -323,6 +372,10 @@ fn main() {
             } else if msg.message == WM_APP + 1 {
                 busy = false;
                 action = msg.wParam as i32;
+                if action == 43 {
+                    relaunch = true;
+                    break;
+                }
                 if action == 3 {
                     break;
                 }
@@ -356,5 +409,18 @@ fn main() {
             }
         }
         Shell_NotifyIconW(NIM_DELETE, &n);
+        KillTimer(hwnd, 71);
+        DestroyWindow(hwnd);
+        if relaunch {
+            let path = std::env::current_exe()
+                .unwrap()
+                .with_file_name("Lentive.exe");
+            if let Err(e) = Command::new(path).spawn() {
+                alert(&format!(
+                    "Не удалось перезапустить Lentive. Запустите Lentive.exe вручную. {}",
+                    e
+                ));
+            }
+        }
     }
 }
