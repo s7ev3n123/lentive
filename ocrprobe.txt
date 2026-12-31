@@ -1,0 +1,19 @@
+g.Opacity=0;g.Topmost=false;
+g.Loaded+=async delegate{
+try{
+File.WriteAllText("ocr.log","");
+foreach(string phrase in new[]{"Сегодня встреча в 15:30","Номер заказа 764201","Сообщение доставлено","Нажмите кнопку Далее"})foreach(var size in new[]{9,10,11,12})foreach(bool dark in new[]{false,true}){
+var v=new DrawingVisual();
+using(var dc=v.RenderOpen()){
+dc.DrawRectangle(dark?B("#212225"):Brushes.White,null,new Rect(0,0,500,40));
+var t=new FormattedText(phrase,System.Globalization.CultureInfo.GetCultureInfo("ru-RU"),FlowDirection.LeftToRight,new Typeface("Segoe UI"),size,dark?B("#838384"):B("#949494"));
+dc.DrawText(t,new Point(4,4));}
+var bmp=new RenderTargetBitmap(500,40,96,96,PixelFormats.Pbgra32);bmp.Render(v);
+g.shot=bmp;g.area=new Rect(0,0,500,40);g.Shade();g.Select(4);g.sub=g.area;g.CopyText();
+while(g.busy)await System.Threading.Tasks.Task.Delay(10);
+File.AppendAllText("ocr.log",phrase+"|"+size+"|"+dark+"|"+(g.words==null?"-":g.words.Text.Replace("\r\n"," "))+"\n");
+}
+}catch(Exception ex){File.AppendAllText("ocr.log",ex.ToString());}
+g.Close();
+};app.Run(g);
+

@@ -1,0 +1,43 @@
+g.Opacity=0;g.Topmost=false;
+g.Loaded+=delegate{
+var log=new List<string>();
+try{
+ g.area=new Rect(0,0,890,490);g.Shade();g.bar.Visibility=Visibility.Visible;g.Dock();
+ Action<UIElement,RoutedEvent> click=(el,ev)=>el.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=ev});
+ Action move=()=>g.root.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice,0){RoutedEvent=Mouse.MouseMoveEvent});
+ foreach(int k in new[]{2,1,3,2,5,0}){
+ try{
+ click(g.tools[k],Mouse.MouseDownEvent);
+ g.menu.Visibility=Visibility.Collapsed;
+ g.testPoint=new Point(115,105);
+ click(g.root,Mouse.MouseDownEvent);
+ g.testPoint=new Point(345,232);move();
+ click(g.root,Mouse.MouseUpEvent);
+ if(g.drag||g.drawing!=null||g.tool!=k)throw new Exception("bad state");
+ g.root.UpdateLayout();
+ if(k==2){var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(g.Result()));using(var f=File.Create("arrow-test.png"))enc.Save(f);}
+ if(k!=0&&g.ink.Children.Count!=1)throw new Exception("missing shape");
+ g.Undo();log.Add("ok "+k);
+ }catch(Exception ex){log.Add("failed "+k+" "+ex);g.drag=false;g.drawing=null;g.ink.Children.Clear();}
+ }
+
+ Action<RoutedEvent> right=ev=>g.root.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Right){RoutedEvent=ev});
+ g.testPoint=new Point(670,87);right(Mouse.MouseDownEvent);
+ g.testPoint=new Point(515,20);move();right(Mouse.MouseUpEvent);
+ if(g.area!=new Rect(115,20,555,212))throw new Exception("union "+g.area);
+ g.root.UpdateLayout();
+ var pic=g.Result();File.WriteAllBytes("multi.png",EncodePng(pic));
+ var data=new byte[pic.PixelWidth*pic.PixelHeight*4];pic.CopyPixels(data,pic.PixelWidth*4,0);
+ for(int y=0;y<212;y++)for(int x=0;x<555;x++){
+ bool inside=(x<230&&y>=85)||(x>=400&&y<67);
+ int idx=(y*555+x)*4;
+ if(data[idx+3]!=(inside?255:0)||(!inside&&(data[idx]+data[idx+1]+data[idx+2]!=0)))throw new Exception("pixel "+x+","+y);
+ }
+ g.Select(2);g.testPoint=new Point(124,130);click(g.root,Mouse.MouseDownEvent);g.testPoint=new Point(586,42);move();click(g.root,Mouse.MouseUpEvent);g.root.UpdateLayout();var annotated=g.Result();annotated.CopyPixels(data,pic.PixelWidth*4,0);int marked=0;for(int y=0;y<212;y++)for(int x=0;x<555;x++){int idx=(y*555+x)*4;if((x<230&&y>=85)||(x>=400&&y<67)){if(data[idx+2]>220)marked++;}else if(data[idx+3]!=0)throw new Exception("leaking gap");}if(marked<10)throw new Exception("missing arrow");g.Undo();g.Select(0);log.Add("ok clip + drawing");g.testPoint=new Point(130,160);right(Mouse.MouseDownEvent);g.testPoint=new Point(230,260);move();right(Mouse.MouseUpEvent);
+ g.root.UpdateLayout();var overlap=g.Result();byte[] check=new byte[4];overlap.CopyPixels(new Int32Rect(30,150,1,1),check,4,0);if(check[3]!=255)throw new Exception("overlap");
+ g.Undo();g.Undo();if(g.area!=new Rect(115,105,230,127))throw new Exception("undo");log.Add("ok multi + alpha + overlap + undo");
+
+}catch(Exception e){log.Add(e.ToString());}finally{File.WriteAllLines("drag.log",log);g.Close();}
+};app.Run(g);
+
+
