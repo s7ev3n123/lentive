@@ -120,6 +120,50 @@ class Glass : Window
             ((TextBlock)buttons[i].Child).Text = i == listening ? "Нажмите клавиши…" : KeyName(int.Parse(prefs[i * 2]), int.Parse(prefs[i * 2 + 1]));
     }
 
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    static string AppPath { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Lentive.exe"); } }
+    bool startup, initialStartup, canReadStartup;
+
+    static bool IsStartupEnabled()
+    {
+        using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey))
+        {
+            string value = key == null ? null : key.GetValue("Lentive") as string;
+            return value != null && string.Equals(value.Trim().Trim('"'), AppPath, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    bool ApplyStartup()
+    {
+        if (!canReadStartup || startup == initialStartup)
+            return true;
+        try
+        {
+            if (startup && (!File.Exists(AppPath) || AppPath.Length + 2 > 260))
+            {
+                MessageBox.Show(this, "Положите оба файла Lentive в папку с коротким путём и повторите попытку.", "Lentive");
+                return false;
+            }
+            using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey))
+            {
+                if (startup)
+                    key.SetValue("Lentive", "\"" + AppPath + "\"", Microsoft.Win32.RegistryValueKind.String);
+                else if (IsStartupEnabled())
+                    key.DeleteValue("Lentive", false);
+            }
+            if (IsStartupEnabled() != startup)
+                throw new IOException();
+            initialStartup = startup;
+            return true;
+        }
+        catch (Exception)
+        {
+            MessageBox.Show(this, "Windows не удалось изменить автозагрузку Lentive. Проверьте права текущей учётной записи.", "Lentive");
+            return false;
+        }
+    }
+
+
     void finish(int code)
     {
         if (code != 3)
@@ -155,6 +199,7 @@ class Glass : Window
             }
         }
 
+        if (code != 3 && !ApplyStartup()) return;
         if (nested)
         {
             DialogResult = true;
@@ -202,6 +247,11 @@ class Glass : Window
 
     Border Toggle(int id)
     {
+        return Toggle(() => prefs[id] == "1", on => prefs[id] = on ? "1" : "0");
+    }
+
+    Border Toggle(Func<bool> read, Action<bool> write)
+    {
         var knob = new Ellipse
         {
             Width = 16,
@@ -216,7 +266,7 @@ class Glass : Window
         b.BorderThickness = new Thickness(0);
         Action update = () =>
         {
-            bool on = prefs[id] == "1";
+            bool on = read();
             knob.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             knob.Fill = on ? B("#161919") : white;
             b.Background = on ? mint : B("#565658");
@@ -225,7 +275,7 @@ class Glass : Window
         b.MouseLeftButtonDown += (o, e) =>
         {
             e.Handled = true;
-            prefs[id] = prefs[id] == "1" ? "0" : "1";
+            write(!read());
             update();
             Reveal(knob);
         };
@@ -276,6 +326,12 @@ class Glass : Window
 
     void Settings()
     {
+        try
+        {
+            initialStartup = startup = IsStartupEnabled();
+            canReadStartup = true;
+        }
+        catch (Exception) { canReadStartup = false; }
         Width = Math.Min(732, SystemParameters.WorkArea.Width - 12);
         Height = Math.Min(626, SystemParameters.WorkArea.Height - 12);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -499,9 +555,13 @@ class Glass : Window
                     Directory.CreateDirectory(prefs[5]);
                     Process.Start("explorer.exe", "\"" + prefs[5] + "\"");
                 }))));
-                c.Add(Section("Редактор"));
+                c.Add(Section("Приложение"));
+                if (canReadStartup)
+                    c.Add(Setting("Запускать вместе с Windows", Toggle(() => startup, on => startup = on), "При входе в систему Lentive появится в трее"));
+                else
+                    c.Add(Setting("Автозагрузка", T("Нет доступа к настройкам Windows", 13, soft)));
                 c.Add(Setting("Показывать подсказки", Toggle(8)));
-                c.Add(Setting("Анимации интерфейса", Toggle(7)));
+
             }
 
             if (id == 1)
@@ -2216,3 +2276,4 @@ class Glass : Window
         }
     }
 }
+
