@@ -208,6 +208,67 @@ partial class Glass : Window
         return ApplyStartup();
     }
 
+    ProcessStartInfo destination;
+
+    // Close the modal window before the editor hands off focus to another application.
+    void Navigate(ProcessStartInfo target)
+    {
+        if (installing || !Persist()) return;
+        if (nested)
+        {
+            destination = target;
+            DialogResult = true;
+            return;
+        }
+        LaunchOutside(target);
+    }
+
+    bool LaunchOutside(ProcessStartInfo target)
+    {
+        bool wasTopmost = Topmost;
+        Topmost = false;
+        Hide();
+        try
+        {
+            using (var launched = Process.Start(target)) { }
+        }
+        catch (Exception)
+        {
+            Topmost = wasTopmost;
+            Show();
+            Activate();
+            const string error = "Не удалось открыть приложение. Проверьте настройки Windows.";
+            if (bar == null)
+                MessageBox.Show(this, error, "Lentive");
+            else
+                Status(error);
+            return false;
+        }
+        Close();
+        return true;
+    }
+
+    Button ExternalButton(string label, Action action)
+    {
+        var face = Pill(T(label, 13, white), light, 11);
+        ((TextBlock)face.Child).HorizontalAlignment = HorizontalAlignment.Center;
+        var b = new Button
+        {
+            Content = face, Height = 34, Margin = new Thickness(3),
+            Cursor = Cursors.Hand, ClickMode = ClickMode.Release,
+            Template = new ControlTemplate(typeof(Button))
+            {
+                VisualTree = new FrameworkElementFactory(typeof(ContentPresenter))
+            }
+        };
+        b.MouseEnter += delegate { face.BorderBrush = mint; };
+        b.MouseLeave += delegate { face.BorderBrush = B("#0CFFFFFF"); };
+        b.Click += delegate { action(); };
+        if (nested)
+            b.ToolTip = "Настройки сохранятся. Текущий снимок закроется без сохранения.";
+        return b;
+    }
+
     void finish(int code)
     {
         if (code != 3 && !Persist())
@@ -568,10 +629,11 @@ partial class Glass : Window
                     )
                         if (f.ShowDialog() == F.DialogResult.OK)
                             path.ToolTip = path.Text = prefs[5] = f.SelectedPath;
-                }), Btn("↗", () =>
+                }), ExternalButton(nested ? "В папку ↗" : "↗", () =>
                 {
-                    Directory.CreateDirectory(prefs[5]);
-                    Process.Start("explorer.exe", "\"" + prefs[5] + "\"");
+                    try { Directory.CreateDirectory(prefs[5]); }
+                    catch (Exception) { MessageBox.Show(this, "Не удалось открыть папку снимков.", "Lentive"); return; }
+                    Navigate(new ProcessStartInfo("explorer.exe", "\"" + prefs[5] + "\"") { UseShellExecute = true });
                 }))));
                 c.Add(Section("Приложение"));
                 if (canReadStartup)
@@ -658,7 +720,7 @@ partial class Glass : Window
         {
             Reveal(layout);
         };
-        MouseLeftButtonDown += delegate
+        title.MouseLeftButtonDown += delegate
         {
             if (Mouse.LeftButton == MouseButtonState.Pressed)
                 DragMove();
@@ -1109,6 +1171,11 @@ partial class Glass : Window
         }
 
         ApplyTheme();
+        if (g.destination != null)
+        {
+            LaunchOutside(g.destination);
+            return;
+        }
         Activate();
         if (words != null)
             words.Focus();
@@ -2309,3 +2376,5 @@ partial class Glass : Window
         }
     }
 }
+
+

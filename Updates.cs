@@ -13,8 +13,8 @@ using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
 
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.0.3.0")]
+[assembly: AssemblyFileVersion("1.0.3.0")]
 [assembly: AssemblyProduct("Lentive")]
 partial class Glass
 {
@@ -279,7 +279,8 @@ partial class Glass
         c.Add(checkLabel);
         offer = new StackPanel();
         c.Add(offer);
-        c.Add(Btn("История версий на GitHub  ↗", () => Process.Start(new ProcessStartInfo(Releases) { UseShellExecute = true })));
+        c.Add(ExternalButton(nested ? "Закрыть снимок и открыть GitHub  ↗" : "История версий на GitHub  ↗",
+            () => Navigate(new ProcessStartInfo(Releases) { UseShellExecute = true })));
         if (available != null)
             ShowRelease();
         else if (openUpdates)
@@ -405,3 +406,4 @@ partial class Glass
         }
     }
 }
+
