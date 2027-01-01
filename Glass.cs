@@ -131,9 +131,30 @@ partial class Glass : Window
         }
     }
 
+    static string StartupLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Lentive.lnk"); } }
+    static void WriteStartupLink()
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        dynamic link = null;
+        try
+        {
+            link = shell.CreateShortcut(StartupLink);
+            link.TargetPath = AppPath;
+            link.WorkingDirectory = Path.GetDirectoryName(AppPath);
+            link.Description = "Lentive";
+            link.Save();
+        }
+        finally
+        {
+            if (link != null) Marshal.FinalReleaseComObject(link);
+            Marshal.FinalReleaseComObject(shell);
+        }
+    }
+
     bool startup, initialStartup, canReadStartup;
     static bool IsStartupEnabled()
     {
+        if (File.Exists(StartupLink)) return true;
         using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey))
         {
             string value = key == null ? null : key.GetValue("Lentive") as string;
@@ -143,23 +164,21 @@ partial class Glass : Window
 
     bool ApplyStartup()
     {
-        if (!canReadStartup || startup == initialStartup)
+        if (!canReadStartup || (startup == initialStartup && (!startup || File.Exists(StartupLink))))
             return true;
         try
         {
-            if (startup && (!File.Exists(AppPath) || AppPath.Length + 2 > 260))
+            if (startup && !File.Exists(AppPath))
             {
-                MessageBox.Show(this, "Положите оба файла Lentive в папку с коротким путём и повторите попытку.", "Lentive");
+                MessageBox.Show(this, "Положите оба файла Lentive в одну папку и повторите попытку.", "Lentive");
                 return false;
             }
 
-            using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey))
-            {
-                if (startup)
-                    key.SetValue("Lentive", "\"" + AppPath + "\"", Microsoft.Win32.RegistryValueKind.String);
-                else if (IsStartupEnabled())
-                    key.DeleteValue("Lentive", false);
-            }
+            if (startup) WriteStartupLink();
+            else File.Delete(StartupLink);
+
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey, true))
+                if (key != null) key.DeleteValue("Lentive", false);
 
             if (IsStartupEnabled() != startup)
                 throw new IOException();
@@ -2376,5 +2395,6 @@ partial class Glass : Window
         }
     }
 }
+
 
 
